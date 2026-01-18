@@ -1,0 +1,220 @@
+<!DOCTYPE html>
+<html lang="de">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>E-Jugend Nordkreis CLP - Trainer-Edition</title>
+    <style>
+        body { font-family: 'Segoe UI', Arial, sans-serif; background: #f0f4f8; padding: 10px; margin: 0; }
+        .wrapper { max-width: 900px; margin: auto; background: white; padding: 15px; border-radius: 12px; box-shadow: 0 2px 10px rgba(0,0,0,0.1); }
+        h2, h3 { color: #2c3e50; border-bottom: 2px solid #27ae60; padding-bottom: 3px; margin: 8px 0; }
+        .tables-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 15px; margin-bottom: 10px; }
+        table { width: 100%; border-collapse: collapse; font-size: 11px; }
+        th, td { border: 1px solid #ccc; padding: 5px; text-align: center; }
+        th { background: #27ae60; color: white; }
+        .row-a { background: #eef9f1; }
+        .row-b { background: #fff9e6; }
+        
+        input[type="number"] { width: 32px; padding: 3px; text-align: center; font-weight: bold; border: 1px solid #ccc; border-radius: 3px; }
+        input[type="text"] { width: 135px; padding: 3px; font-weight: bold; border: 1px solid #ccc; }
+        input.placeholder-style { color: #7f8c8d !important; font-style: italic; font-weight: normal; font-size: 9px; border: 1px dashed #ddd; }
+        
+        .btn-confirm { background: #27ae60; color: white; border: none; padding: 4px 8px; cursor: pointer; border-radius: 4px; font-weight: bold; }
+        .btn-edit { background: #f39c12; color: white; border: none; padding: 2px 5px; cursor: pointer; border-radius: 4px; font-size: 9px; }
+        .no-print-header { display: flex; justify-content: space-between; align-items: center; background: #eee; padding: 8px; border-radius: 6px; margin-bottom: 10px; }
+        input:disabled { background: #f8f9fa; color: #000; opacity: 1; border: 1px solid #bbb; }
+
+        @media print {
+            @page { size: A4; margin: 0.8cm; }
+            body { background: white; padding: 0; }
+            .no-print-header, .btn-confirm, .btn-edit, .status-col { display: none !important; }
+            .wrapper { box-shadow: none; border: none; width: 100%; padding: 0; }
+            h2 { font-size: 16px; text-align: center; }
+            table { font-size: 10px; }
+            th, td { padding: 3px; border: 1px solid #999; }
+            
+            /* Ergebnisse im Druck ausblenden, wenn nicht bestätigt */
+            input[type="number"] { color: transparent !important; border: none !important; background: transparent !important; }
+            input[type="number"]:disabled { color: black !important; font-weight: bold !important; }
+            
+            input[type="text"] { border: none !important; background: transparent !important; color: black !important; }
+            input.placeholder-style { color: #888 !important; display: block !important; }
+            .row-a { background: #f4fcf6 !important; -webkit-print-color-adjust: exact; }
+            .row-b { background: #fffdf5 !important; -webkit-print-color-adjust: exact; }
+        }
+    </style>
+</head>
+<body>
+
+<div class="wrapper">
+    <div class="no-print-header">
+        <h2 style="margin:0; border:none;">⚽ Nordkreis CLP Cup - Turnierplan</h2>
+        <div>
+            <button onclick="window.print()" style="padding: 6px 12px; cursor:pointer; font-weight:bold; background:#2c3e50; color:white; border:none; border-radius:4px;">📄 DRUCKEN / PDF</button>
+            <button onclick="clearData()" style="background:#e74c3c; color:white; border:none; padding:6px; border-radius:4px; margin-left:10px; cursor:pointer;">Reset</button>
+        </div>
+    </div>
+
+    <div class="tables-grid">
+        <div><h3>Tabelle A</h3><table><thead><tr><th>Pl.</th><th>Team</th><th>Pkt</th><th>Diff</th></tr></thead><tbody id="tbodyA"></tbody></table></div>
+        <div><h3>Tabelle B</h3><table><thead><tr><th>Pl.</th><th>Team</th><th>Pkt</th><th>Diff</th></tr></thead><tbody id="tbodyB"></tbody></table></div>
+    </div>
+
+    <h3>Spielplan (Ein Platz)</h3>
+    <table>
+        <thead><tr><th>Nr</th><th>Zeit</th><th>Gr</th><th>Mannschaft A</th><th>Mannschaft B</th><th>Tore</th><th class="status-col">Aktion</th></tr></thead>
+        <tbody id="planBody"></tbody>
+    </table>
+</div>
+
+<script>
+    const zeiten = ["13:30","13:39","13:48","13:57","14:06","14:15","14:24","14:33","14:42","14:51","15:00","15:09","15:18","15:27","15:36","15:45","15:54","16:03","16:12","16:21","16:30","16:39","16:48","16:57"];
+    const initialA = ["Hansa Friesoythe", "SV Strücklingen", "STV Barßel", "SV Scharrel", "SV Harkebrügge", "SV Altenoythe"];
+    const initialB = ["VfL Markhausen", "SV Gehlenberg", "SV Ramsloh", "SV Sedelsberg", "SV Elisabethfehn", "SV Thüle"];
+    let confirmed = new Array(24).fill(false);
+
+    function getPlaceholder(index) {
+        let gr = (index < 3 || (index >= 6 && index < 9) || (index >= 12 && index < 15) || (index >= 18 && index < 21)) ? "A" : "B";
+        let pairIdx = index % 3;
+        if (pairIdx === 0) return { a: `[1. Gr. ${gr}]`, b: `[2. Gr. ${gr}]` };
+        if (pairIdx === 1) return { a: `[3. Gr. ${gr}]`, b: `[4. Gr. ${gr}]` };
+        return { a: `[5. Gr. ${gr}]`, b: `[6. Gr. ${gr}]` };
+    }
+
+    function init() {
+        const body = document.getElementById('planBody');
+        body.innerHTML = "";
+        for (let i = 0; i < 24; i++) {
+            let gr = (i < 3 || (i >= 6 && i < 9) || (i >= 12 && i < 15) || (i >= 18 && i < 21)) ? "A" : "B";
+            let valA, valB, cls = "";
+            if (i < 6) {
+                valA = (gr === "A" ? initialA[(i%3)*2] : initialB[(i%3)*2]);
+                valB = (gr === "A" ? initialA[(i%3)*2+1] : initialB[(i%3)*2+1]);
+            } else {
+                let ph = getPlaceholder(i); valA = ph.a; valB = ph.b; cls = "placeholder-style";
+            }
+            body.innerHTML += `
+                <tr id="row${i}" class="${gr === 'A' ? 'row-a' : 'row-b'}">
+                    <td>${i+1}</td><td>${zeiten[i]}</td><td><b>${gr}</b></td>
+                    <td><input type="text" id="t${i}a" value="${valA}" class="${cls}"></td>
+                    <td><input type="text" id="t${i}b" value="${valB}" class="${cls}"></td>
+                    <td><input type="number" id="r${i}a" min="0" placeholder=" "> : <input type="number" id="r${i}b" min="0" placeholder=" "></td>
+                    <td id="action${i}" class="status-col"><button class="btn-confirm" onclick="confirmScore(${i})">✔</button></td>
+                </tr>`;
+        }
+        loadData();
+    }
+
+    function confirmScore(i) {
+        if(document.getElementById(`r${i}a`).value === "" || document.getElementById(`r${i}b`).value === "") return alert("Ergebnis fehlt!");
+        confirmed[i] = true; updateRowUI(i, true); autoPlanNext(); saveData();
+    }
+
+    function autoPlanNext() {
+        const stats = getStats();
+        const triggers = [
+            {finished: [0,1,2], targets: [6,7,8], gr: "A"}, {finished: [3,4,5], targets: [9,10,11], gr: "B"},
+            {finished: [6,7,8], targets: [12,13,14], gr: "A"}, {finished: [9,10,11], targets: [15,16,17], gr: "B"},
+            {finished: [12,13,14], targets: [18,19,20], gr: "A"}, {finished: [15,16,17], targets: [21,22,23], gr: "B"}
+        ];
+        triggers.forEach(trig => {
+            if (trig.finished.every(idx => confirmed[idx])) {
+                if (trig.targets.every(tIdx => !confirmed[tIdx])) {
+                    let sorted = Object.values(stats).filter(s => s.gr === trig.gr).sort((a,b) => b.p - a.p || (b.t-b.gt) - (a.t-a.gt));
+                    let history = [];
+                    for(let h=0; h < trig.targets[0]; h++) {
+                        let ha = document.getElementById(`t${h}a`).value, hb = document.getElementById(`t${h}b`).value;
+                        if(confirmed[h]) history.push([ha, hb].sort().join("|"));
+                    }
+                    let pairings = findValidPairings(sorted, history);
+                    pairings.forEach((pair, pIdx) => {
+                        let fA = document.getElementById(`t${trig.targets[pIdx]}a`), fB = document.getElementById(`t${trig.targets[pIdx]}b`);
+                        if(fA.value.startsWith("[")) { fA.value = pair[0]; fA.classList.remove("placeholder-style"); }
+                        if(fB.value.startsWith("[")) { fB.value = pair[1]; fB.classList.remove("placeholder-style"); }
+                    });
+                }
+            }
+        });
+        renderTables(stats);
+    }
+
+    function findValidPairings(teams, history) {
+        let pool = [...teams], res = [];
+        while(pool.length >= 2) {
+            let t1 = pool.shift(), f = false;
+            for(let i=0; i<pool.length; i++) {
+                let pStr = [t1.name, pool[i].name].sort().join("|");
+                if(!history.includes(pStr)) { res.push([t1.name, pool.splice(i, 1)[0].name]); f = true; break; }
+            }
+            if(!f) res.push([t1.name, pool.shift().name]);
+        }
+        return res;
+    }
+
+    function getStats() {
+        let stats = {};
+        for(let i=0; i<24; i++) {
+            let nA = document.getElementById(`t${i}a`).value, nB = document.getElementById(`t${i}b`).value;
+            if (nA.startsWith("[") || nB.startsWith("[")) continue;
+            let gr = (i < 3 || (i >= 6 && i < 9) || (i >= 12 && i < 15) || (i >= 18 && i < 21)) ? "A" : "B";
+            if(!stats[nA]) stats[nA] = {name: nA, p:0, t:0, gt:0, gr: gr};
+            if(!stats[nB]) stats[nB] = {name: nB, p:0, t:0, gt:0, gr: gr};
+            if(confirmed[i]) {
+                let rA = parseInt(document.getElementById(`r${i}a`).value), rB = parseInt(document.getElementById(`r${i}b`).value);
+                stats[nA].t += rA; stats[nA].gt += rB; stats[nB].t += rB; stats[nB].gt += rA;
+                if(rA > rB) stats[nA].p += 3; else if(rB > rA) stats[nB].p += 3; else {stats[nA].p++; stats[nB].p++;}
+            }
+        }
+        return stats;
+    }
+
+    function renderTables(stats) {
+        ["A", "B"].forEach(gr => {
+            let sorted = Object.values(stats).filter(s => s.gr === gr).sort((a,b) => b.p - a.p || (b.t-b.gt) - (a.t-a.gt));
+            document.getElementById('tbody' + gr).innerHTML = sorted.map((s, i) => `<tr><td>${i+1}</td><td>${s.name}</td><td>${s.p}</td><td>${s.t-s.gt}</td></tr>`).join('');
+        });
+    }
+
+    function updateRowUI(i, lock) {
+        document.getElementById(`r${i}a`).disabled = lock; document.getElementById(`r${i}b`).disabled = lock;
+        document.getElementById(`t${i}a`).disabled = lock; document.getElementById(`t${i}b`).disabled = lock;
+        document.getElementById(`action${i}`).innerHTML = lock ? `<button class="btn-edit" onclick="unlock(${i})">Edit</button>` : `<button class="btn-confirm" onclick="confirmScore(${i})">✔</button>`;
+    }
+
+    function unlock(i) {
+        if(confirm("Ergebnis korrigieren?")) { confirmed[i] = false; updateRowUI(i, false); renderTables(getStats()); saveData(); }
+    }
+
+    function saveData() {
+        let data = { confirmed, vals: {} };
+        for(let i=0; i<24; i++) {
+            let ta = document.getElementById('t'+i+'a'), tb = document.getElementById('t'+i+'b');
+            data.vals['t'+i+'a'] = ta.value; data.vals['t'+i+'b'] = tb.value;
+            data.vals['t'+i+'a_cls'] = ta.className; data.vals['t'+i+'b_cls'] = tb.className;
+            data.vals['r'+i+'a'] = document.getElementById('r'+i+'a').value;
+            data.vals['r'+i+'b'] = document.getElementById('r'+i+'b').value;
+        }
+        localStorage.setItem('hammes_clp_trainer_print', JSON.stringify(data));
+    }
+
+    function loadData() {
+        let saved = localStorage.getItem('hammes_clp_trainer_print');
+        if(saved) {
+            let data = JSON.parse(saved); confirmed = data.confirmed;
+            for(let i=0; i<24; i++) {
+                let ta = document.getElementById('t'+i+'a'), tb = document.getElementById('t'+i+'b');
+                ta.value = data.vals['t'+i+'a']; tb.value = data.vals['t'+i+'b'];
+                ta.className = data.vals['t'+i+'a_cls']; tb.className = data.vals['t'+i+'b_cls'];
+                document.getElementById('r'+i+'a').value = data.vals['r'+i+'a'];
+                document.getElementById('r'+i+'b').value = data.vals['r'+i+'b'];
+                if(confirmed[i]) updateRowUI(i, true);
+            }
+        }
+        renderTables(getStats());
+    }
+
+    function clearData() { if(confirm("Turnierdaten zurücksetzen?")) { localStorage.removeItem('hammes_clp_trainer_print'); location.reload(); } }
+    init();
+</script>
+</body>
+</html>
